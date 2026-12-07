@@ -1,36 +1,42 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# bakur.dev
 
-## Getting Started
+Личный сайт Юрия Бакурова: рабочий стол в аква-палитре, окна, папка проектов, просмотр и скачивание резюме. React, TypeScript, Vite и styled-components. Бэкенд и база данных не нужны.
 
-First, run the development server:
+## Локальный запуск
 
-```bash
+Node.js 22.12 или новее:
+
+```sh
+npm ci
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Открыть http://127.0.0.1:3001. `npm run build` проверяет TypeScript и создаёт `dist/`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Автодеплой
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Workflow `.github/workflows/deploy.yml` запускается при каждом пуше в `main`. Его также можно запустить вручную в Actions. Сначала выполняются чистая установка зависимостей и сборка. Затем архив передаётся по SSH на сервер `89.167.56.190`. Параллельные выкладки сериализованы.
 
-## Learn More
+Секрет репозитория `BAKUR_DEPLOY_SSH_KEY` содержит отдельный приватный Ed25519-ключ CI. Ключ хранится только в GitHub Actions Secrets, вне исходников. Закреплённый публичный ключ сервера находится в `deployment/known_hosts`; проверка хоста обязательна.
 
-To learn more about Next.js, take a look at the following resources:
+Пользователь `bakur-deploy` не имеет sudo. Его SSH-ключ разрешает только приём релиза и проверку текущего пути. Root-ключ в CI не используется. Одноразовая настройка сервера выполняется root-пользователем через `deployment/bootstrap-ci.sh /path/to/ci-public-key.pub`.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Каждая сборка размещается в `/srv/bakur.dev/releases/<run>-<attempt>-<commit>`. После проверки архива ссылка `/srv/bakur.dev/current` переключается атомарно. Сервер проверяет опубликованный commit через HTTPS и при ошибке возвращает предыдущий релиз. GitHub Actions дополнительно проверяет главную, PDF и превью. Путь предыдущей успешной версии сохраняется в `/srv/bakur.dev/previous`.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Nginx раздаёт статические файлы из `/srv/bakur.dev/current`. Node.js на сервере не требуется. HTTPS-сертификат обслуживает Certbot с автоматическим продлением; `www.bakur.dev` перенаправляется на `bakur.dev`.
 
-## Deploy on Vercel
+## Контент
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+- `src/desktop-os.tsx` — окна, папки, меню, панель задач.
+- `src/desktop-os-style.ts` — оформление рабочего стола.
+- `src/desktop-copy.ts` — RU/EN и основные настройки.
+- `public/yuri-bakurov-resume.pdf` — скачиваемое резюме.
+- `public/resume-preview/page-1.jpg` — превью первой страницы резюме.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+После замены PDF обновите превью с помощью Poppler:
+
+```sh
+pdftoppm -scale-to 1400 -jpeg -jpegopt quality=85 public/yuri-bakurov-resume.pdf public/resume-preview/page
+```
+
+Предыдущие варианты оформления сохранены для сравнения по `/aqua-1`, `/aqua-2`, `/concept-1`–`/concept-3`, `/version-2`–`/version-5` и `/original`.

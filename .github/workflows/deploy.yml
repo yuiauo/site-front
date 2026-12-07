@@ -1,0 +1,72 @@
+name: Deploy bakur.dev
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bakur-dev-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: production
+      url: https://bakur.dev
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Build production site
+        run: npm run build
+
+      - name: Package release
+        run: tar -czf release.tar.gz -C dist .
+
+      - name: Deploy release
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.BAKUR_DEPLOY_SSH_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$DEPLOY_SSH_KEY"
+          umask 077
+          mkdir -p "$HOME/.ssh"
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$HOME/.ssh/bakur-ci"
+          trap 'rm -f "$HOME/.ssh/bakur-ci"' EXIT
+          ssh -i "$HOME/.ssh/bakur-ci" \
+            -o BatchMode=yes \
+            -o ConnectTimeout=20 \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile=deployment/known_hosts \
+            bakur-deploy@89.167.56.190 \
+            "deploy ${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${GITHUB_SHA}" < release.tar.gz
+
+      - name: Verify public release
+        env:
+          EXPECTED_COMMIT: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --retry 3 --retry-delay 2 \
+            "https://bakur.dev/release.json?run=${GITHUB_RUN_ID}" \
+            | python3 -c 'import json, os, sys; actual = json.load(sys.stdin)["commit"]; expected = os.environ["EXPECTED_COMMIT"]; sys.exit(0 if actual == expected else f"Expected {expected}, got {actual}")'
+          curl --fail --silent --show-error --output /dev/null https://bakur.dev/
+          curl --fail --silent --show-error --output /dev/null https://bakur.dev/yuri-bakurov-resume.pdf
+          curl --fail --silent --show-error --output /dev/null https://bakur.dev/resume-preview/page-1.jpg
